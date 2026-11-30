@@ -486,10 +486,13 @@ def clean_test_state():
     (BASE_DIR / "output/battles/results").mkdir(parents=True, exist_ok=True)
 
 
-def categorize_tests(tests: List[str]) -> Tuple[List[str], List[str]]:
-    """Categorize tests into client tests and integration tests.
-    
+def categorize_tests(tests: List[str]) -> Tuple[List[str], List[str], List[str]]:
+    """Categorize tests into client, integration, and visual tests.
+
     Runs every test the executable registers, minus SKIPPED_TESTS.
+    Visual tests (validate_visual_*) assert on rendered pixels and are
+    only run in the render pass -- in plain --headless mode no pixels are
+    drawn, so running them there would pass vacuously.
     """
     # Every registered test runs except the ones listed here with a reason
     SKIPPED_TESTS = {
@@ -503,15 +506,20 @@ def categorize_tests(tests: List[str]) -> Tuple[List[str], List[str]]:
     ]
     
     integration_tests = [t for t in INTEGRATION_TESTS if t in tests]
+    visual_tests = sorted(
+        t for t in tests
+        if t.startswith("validate_visual_") and t not in SKIPPED_TESTS
+    )
     client_tests = sorted(
         t for t in tests
         if t not in INTEGRATION_TESTS and t not in SKIPPED_TESTS
+        and t not in visual_tests
     )
     for name, reason in SKIPPED_TESTS.items():
         if name in tests:
             print(f"  {Colors.YELLOW}Skipping {name}: {reason}{Colors.NC}")
     
-    return client_tests, integration_tests
+    return client_tests, integration_tests, visual_tests
 
 
 def run_test_suite(executor: TestExecutor, client_tests: List[str], 
@@ -560,7 +568,9 @@ def main():
     parser.add_argument("-v", "--visible", action="store_true",
                        help="Run tests in visible mode after headless (runs headless first, then visible)")
     parser.add_argument("--headless-render", action="store_true",
-                        help="Run a second pass with offscreen rendering (hidden window) instead of visible windows")
+                        help="Retained for compatibility: the visual-test pass already runs with offscreen rendering by default (use --no-visual to skip it)")
+    parser.add_argument("--no-visual", action="store_true",
+                        help="Skip the visual-test render pass (visual tests will not run)")
     parser.add_argument("-t", "--timeout", type=int, default=DEFAULT_TIMEOUT,
                        help=f"Set timeout per test in seconds (default: {DEFAULT_TIMEOUT})")
     parser.add_argument("--no-server", action="store_true",
@@ -604,14 +614,15 @@ def main():
     except Exception as e:
         print(f"{Colors.RED}❌ Test discovery failed: {e}{Colors.NC}")
         return 1
-    client_tests, integration_tests = categorize_tests(discovered)
-    if not client_tests and not integration_tests:
+    client_tests, integration_tests, visual_tests = categorize_tests(discovered)
+    if not client_tests and not integration_tests and not visual_tests:
         print(f"{Colors.RED}❌ No tests to run{Colors.NC}")
         return 1
     server_tests = [] if args.no_server or args.client_only else TestDiscovery.discover_server_tests()
     
     print(f"  Found {len(client_tests)} client tests")
     print(f"  Found {len(integration_tests)} integration tests")
+    print(f"  Found {len(visual_tests)} visual tests (render pass only)")
     if server_tests:
         print(f"  Found {len(server_tests)} server tests")
     print("")
@@ -714,43 +725,54 @@ def main():
     
     headless_passed, headless_failed = total_passed, total_failed
 
-    # Second pass: visible windows (-v) or offscreen rendering
-    # (--headless-render). Offscreen replaces the visible pass: it exercises
-    # the render pipeline without opening windows.
+    # Render pass: visual tests only, with a real framebuffer.
+    # Default is offscreen rendering (hidden window, no window opens);
+    # -v runs them in visible windows instead. The headless pass above
+    # never runs visual tests: plain --headless draws no pixels, so their
+    # pixel assertions would be skipped and the tests would pass vacuously.
+    # --no-visual skips the pass explicitly and says so in the summary.
     second_pass_label = None
-    if args.headless_render:
-        second_pass_label = "Headless-render"
-    elif args.visible:
-        second_pass_label = "Visible"
-    if second_pass_label:
+    if not args.no_visual:
+        second_pass_label = "Visible" if args.visible else "Headless-render"
+    visual_passed = visual_failed = 0
+    second_pass_tests = visual_tests
+    if args.visible:
+        # Preserve the historical -v behavior: re-run every client test
+        # in a visible window, plus the visual tests (which also render).
+        second_pass_tests = client_tests + visual_tests
+    if second_pass_label and second_pass_tests:
         clean_test_state()
         print(f"{Colors.BLUE}Running tests in {second_pass_label.lower()} mode...{Colors.NC}")
         print("")
 
-        if args.headless_render:
+        if args.visible:
+            executor_second = TestExecutor(timeout=args.timeout, headless=False)
+        else:
             executor_second = TestExecutor(timeout=args.timeout, headless=True,
                                            offscreen_render=True)
-        else:
-            executor_second = TestExecutor(timeout=args.timeout, headless=False)
 
-        # Run client tests in the second-pass mode
-        if client_tests:
-            print(f"{Colors.BLUE}🎮 Client Tests ({second_pass_label}){Colors.NC}")
-            print(f"{Colors.BLUE}{'=' * 24}{Colors.NC}")
-            print("")
+        print(f"{Colors.BLUE}🎮 Client/Visual Tests ({second_pass_label}){Colors.NC}")
+        print(f"{Colors.BLUE}{'=' * 24}{Colors.NC}")
+        print("")
 
-            server_mgr = ServerManager()
-            passed, failed = run_test_suite(executor_second, client_tests, [], server_mgr)
-            total_passed += passed
-            total_failed += failed
-            print("")
+        server_mgr = ServerManager()
+        second_passed, second_failed = run_test_suite(executor_second, second_pass_tests, [], server_mgr)
+        total_passed += second_passed
+        total_failed += second_failed
+        print("")
+        if not args.visible:
+            visual_passed, visual_failed = second_passed, second_failed
 
-        # Integration tests already ran in the headless pass, skip them here
-
-    # Print summary (per mode - the second pass is a re-run, not more tests)
+    # Print summary (per mode - the render pass adds the visual tests once;
+    # the visible pass is a re-run, as before)
     if second_pass_label:
         print(f"{Colors.BLUE}Headless pass: {headless_passed} passed, {headless_failed} failed{Colors.NC}")
-        print(f"{Colors.BLUE}{second_pass_label} pass: {total_passed - headless_passed} passed, {total_failed - headless_failed} failed (client tests only){Colors.NC}")
+        if args.visible:
+            print(f"{Colors.BLUE}Visible pass: {total_passed - headless_passed} passed, {total_failed - headless_failed} failed (client + visual re-run){Colors.NC}")
+        else:
+            print(f"{Colors.BLUE}{second_pass_label} pass: {visual_passed} passed, {visual_failed} failed (visual tests only){Colors.NC}")
+    elif args.no_visual and visual_tests:
+        print(f"{Colors.YELLOW}⚠️  Skipped {len(visual_tests)} visual tests (--no-visual); pixel assertions did not run{Colors.NC}")
     total_tests = total_passed + total_failed
     reporter.print_summary(total_passed, total_failed, total_tests)
 

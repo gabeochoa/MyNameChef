@@ -17,6 +17,7 @@
 #include "../game_state_manager.h"
 #include "../render_backend.h"
 #include "../rl.h"
+#include "../testing/test_input.h"
 #include "../tooltip.h"
 #include "../ui/text_formatting.h"
 #include <afterhours/ah.h>
@@ -42,7 +43,7 @@ public:
 
     const auto &transform = entity.get<Transform>();
 
-    vec2 mouse_pos = afterhours::input::get_mouse_position();
+    vec2 mouse_pos = test_input::get_mouse_position();
     Rectangle entity_rect = transform.rect();
 
     bool mouse_over = CheckCollisionPointRec(

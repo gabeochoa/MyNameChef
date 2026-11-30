@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../components/has_camera.h"
+#include "../testing/visual_capture.h"
 #include "../ui/cloche_theme.h"
 #include <afterhours/ah.h>
 
@@ -49,5 +50,8 @@ struct BeginPostProcessingRender : System<> {
 };
 
 struct EndDrawing : System<> {
-  virtual void once(float) const override { render_backend::EndDrawing(); }
+  virtual void once(float) const override {
+    visual_capture::on_before_end_drawing();
+    render_backend::EndDrawing();
+  }
 };

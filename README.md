@@ -16,8 +16,10 @@ make            # builds output/my_name_chef.exe + output/battle_server.exe (ext
 ## Tests
 
 ```bash
-python3 scripts/run_tests.py          # headless: server unit + endpoint + 88 client/integration
-python3 scripts/run_tests.py -v       # also visible mode
+python3 scripts/run_tests.py          # headless (server unit + endpoint + client/integration) then visual tests in offscreen-render mode (hidden window, real pixels)
+python3 scripts/run_tests.py -v       # also re-run client tests in visible mode
+python3 scripts/run_tests.py --no-visual  # skip the visual-test render pass (pixel assertions do not run)
+MYNAMECHEF_SAVE_SCREENSHOTS=1 python3 scripts/run_tests.py  # also write captured frames to output/test_screenshots/
 python3 scripts/test_code_review_fixes.py
 ./output/battle_server.exe --run-tests
 ```

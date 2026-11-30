@@ -89,6 +89,12 @@ std::unordered_map<std::string, std::function<void()>> g_test_continuations;
 #include "../testing/tests/ValidateTriggerSystemComponentsTest.h"
 #include "../testing/tests/ValidateTriggerSystemTest.h"
 #include "../testing/tests/ValidateUINavigationTest.h"
+#include "../testing/tests/ValidateVisualBattleAndStatusTest.h"
+#include "../testing/tests/ValidateVisualFreezeAndToastTest.h"
+#include "../testing/tests/ValidateVisualMergeAndDragTest.h"
+#include "../testing/tests/ValidateVisualScreensTest.h"
+#include "../testing/tests/ValidateVisualShopBuySellTest.h"
+#include "../testing/tests/ValidateVisualTooltipTest.h"
 
 void TestSystem::register_test_cases() {
   // Force initialization of TestRegistry and all static test registrars

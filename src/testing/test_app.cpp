@@ -1,4 +1,5 @@
 #include "test_app.h"
+#include "visual_capture.h"
 #include "../components/applied_set_bonuses.h"
 #include "../components/battle_load_request.h"
 #include "../components/battle_processor.h"
@@ -76,6 +77,7 @@ TestApp &TestApp::launch_game(const std::source_location &loc) {
   }
 
   log_info("TEST_APP: launch_game - Cleaning up battle state");
+  visual_capture::clear();
 
   // Check if BattleLoadRequest singleton exists and reset it
   if (afterhours::EntityHelper::has_singleton<BattleLoadRequest>()) {
