@@ -14,11 +14,13 @@ struct FilesConfig {
   std::string_view settings_file_name;
 };
 
+inline constexpr const char *APP_NAME = "my_name_chef";
+
 SINGLETON_FWD(Files)
 struct Files {
   SINGLETON(Files)
 
-  std::string root = "cart_chaos";
+  std::string root = APP_NAME;
   std::string settings_file = "settings.json";
 
   [[nodiscard]] fs::path game_folder() const;
